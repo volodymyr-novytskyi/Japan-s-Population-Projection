@@ -1,0 +1,451 @@
+---
+title: "Untitled"
+author: "Novytskyi Volodymyr"
+date: "2025-06-11"
+output: html_document
+---
+
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Load data and Libraries
+```{r}
+suppressPackageStartupMessages({
+  library(ggplot2)
+  library(dplyr)
+  library(tidyverse)
+  library(readr)
+  library(stringr)
+})
+
+# File paths
+file_path  <- "D:/STUDY/MASTER THESIS/TFR WB CSV.csv"
+output_dir <- "D:/STUDY/MASTER THESIS/fertility graphs"
+if (!dir.exists(output_dir)) dir.create(output_dir, recursive = TRUE)
+
+# Read and reshape
+tfr_raw <- read_csv(file_path, skip = 4)
+years   <- as.character(1960:2024)
+tfr_long <- tfr_raw %>%
+  select(`Country Name`, all_of(years)) %>%
+  pivot_longer(all_of(years), names_to="Year", values_to="TFR") %>%
+  mutate(Year = as.integer(Year), TFR = as.numeric(TFR))
+
+# X-axis breaks
+x_breaks <- seq(1960, 2024, by = 5)
+
+
+solid_bg <- theme_minimal() +
+  theme(
+    panel.background = element_rect(fill = "white", colour = "black"),
+    plot.background  = element_rect(fill = "white", colour = NA),
+    legend.text      = element_text(size = 12)
+  )
+
+# X-axis breaks
+x_breaks <- seq(1960, 2024, by = 5)
+
+# Comparison plot
+selected_entities <- c("Japan", "World", "High income", "East Asia & Pacific", "Korea, Rep.")
+tfr_compare <- filter(tfr_long, `Country Name` %in% selected_entities)
+
+# … after your data prep and solid_bg / x_breaks definitions …
+
+# 1) Define the entities, in the exact order you want them in the legend:
+entities <- c("East Asia & Pacific",
+              "High income",
+              "Japan",
+              "Korea, Rep.",
+              "World",
+              "Replacement level")
+
+# 2) Build the plot, mapping BOTH color and linetype to the same variable:
+p2 <- ggplot() +
+  # a) all real series
+  geom_line(
+    data = tfr_compare,
+    aes(x = Year, y = TFR, 
+        color    = `Country Name`, 
+        linetype = `Country Name`),
+    size = 1
+  ) +
+  geom_point(
+    data = tfr_compare,
+    aes(x = Year, y = TFR, color = `Country Name`),
+    size = 1
+  ) +
+  # b) the replacement‐level line
+  geom_hline(
+    aes(yintercept = 2.1, 
+        color    = "Replacement level",
+        linetype = "Replacement level"),
+    size = 1
+  ) +
+
+  # 3) manual scales with exactly one legend:
+  scale_color_manual(
+    name   = NULL,
+    breaks = entities,
+    values = c(
+      "East Asia & Pacific" = "#CC79A7",
+      "High income"         = "#D55E00",
+      "Japan"               = "#6c91c2",
+      "Korea, Rep."         = "#0072B2",
+      "World"               = "#009E73",
+      "Replacement level"   = "red"
+    )
+  ) +
+  scale_linetype_manual(
+    name   = NULL,
+    breaks = entities,
+    values = c(
+      "East Asia & Pacific" = "solid",
+      "High income"         = "solid",
+      "Japan"               = "solid",
+      "Korea, Rep."         = "solid",
+      "World"               = "solid",
+      "Replacement level"   = "dashed"
+    )
+  ) +
+
+  # 4) axes, labels, theme & legend placement
+  scale_x_continuous(breaks = x_breaks) +
+  labs(x = "Year", y = "Births per Woman") +
+  solid_bg +
+  theme(
+    legend.background    = element_rect(fill = "white", colour = NA),
+    legend.key           = element_rect(fill = "white", colour = NA),
+    legend.position      = c(0.95, 0.95),
+    legend.justification = c(1, 1),
+    legend.text          = element_text(size = 12)
+  )
+
+# 5) Save
+ggsave(file.path(output_dir, "tfr_comparison.png"),
+       p2, width = 8, height = 5, dpi = 300)
+
+
+# Dynamically compute 5-year breaks from min to max year
+x_breaks <- seq(
+  from = min(japan_tfr$Year, na.rm = TRUE),
+  to   = max(japan_tfr$Year, na.rm = TRUE),
+  by   = 5
+)
+```
+
+
+```{r}
+# === 1. Japan-only plot with replacement line, from CSV ===
+
+# Point this at wherever you keep the CSV
+file_path_japan <- "D:/STUDY/MASTER THESIS/TFR japan hist data.csv"
+
+japan_tfr <- read_csv(file_path_japan) %>%
+  rename(
+    TFR  = `Total fertility rate`
+  ) %>%
+  mutate(
+    Year = as.integer(Year),
+    TFR  = as.numeric(TFR)
+  )
+
+p1 <- ggplot(japan_tfr, aes(Year, TFR)) +
+  geom_line(color = "steelblue", size = 1) +
+  geom_point(size = 1.5) +
+  geom_hline(yintercept = 2.1, linetype = "dashed", color = "red") +
+  annotate("text", x = 2000, y = 2.15,
+           label = "Replacement (2.1)", color = "red", hjust = 0) +
+  scale_x_continuous(
+    breaks = seq(1950, 2020, by = 5),
+    limits = c(min(japan_tfr$Year), max(japan_tfr$Year))
+  ) +
+  scale_y_continuous(
+    breaks = seq(
+      from = floor(min(japan_tfr$TFR, na.rm=TRUE)),
+      to   = ceiling(max(japan_tfr$TFR, na.rm=TRUE)),
+      by   = 0.5
+    )
+  ) +
+  labs(x = "Year", y = "Births per Woman") +
+  solid_bg
+ggsave(
+  filename = file.path(output_dir, "japan_tfr.png"),
+  plot     = p1,
+  width    = 8,
+  height   = 5,
+  dpi      = 300
+)
+print(p1)
+print(p2)
+```
+
+```{r}
+library(forecast)
+library(tidyverse)
+library(readr)
+
+# Load the dataset
+file_path <- "D:/STUDY/MASTER THESIS/TFR WB CSV.csv"
+tfr_raw <- read_csv(file_path, skip = 4)
+
+# Prepare the years
+years <- as.character(1960:2020)
+
+# Extract and clean Japan TFR data
+japan_tfr <- tfr_raw %>%
+  filter(`Country Name` == "Japan") %>%
+  select(all_of(years)) %>%
+  pivot_longer(cols = everything(), names_to = "Year", values_to = "TFR") %>%
+  mutate(
+    Year = as.integer(Year),
+    TFR = as.numeric(TFR)
+  ) %>%
+  drop_na()
+
+# Filter out year 1966 for model fitting
+japan_tfr_model <- japan_tfr %>%
+  filter(Year != 1966)
+
+# Convert to time series (with gap removed, starting in 1960)
+japan_ts <- ts(japan_tfr_model$TFR, start = 1960, frequency = 1)
+
+# Fit ARIMA model
+arima_model <- auto.arima(japan_ts)
+summary(arima_model)
+# Forecast next 20 years (2021–2040)
+tfr_forecast <- forecast(arima_model, h = 20)
+
+# Combine time series and forecast for continuous plotting
+years_combined <- c(time(japan_ts), time(tfr_forecast$mean))
+tfr_combined <- c(as.numeric(japan_ts), as.numeric(tfr_forecast$mean))
+
+# Build data frame for plotting
+plot_df <- tibble(Year = years_combined, TFR = tfr_combined)
+
+# Confidence interval data
+conf_df <- tibble(
+  Year = time(tfr_forecast$mean),
+  Lower = tfr_forecast$lower[, 2],  # 95% CI
+  Upper = tfr_forecast$upper[, 2]
+)
+
+# Plot from 1970 onward, with forecast line
+ggplot() +
+  geom_ribbon(data = conf_df, aes(x = Year, ymin = Lower, ymax = Upper), fill = "blue", alpha = 0.2) +
+  geom_line(data = plot_df, aes(x = Year, y = TFR), color = "blue", size = 1) +
+  geom_vline(xintercept = 2020, linetype = "dashed", color = "red") +
+  labs(
+    title = "ARIMA Forecast of Japan's Total Fertility Rate (1970–2040)",
+    x = "Year", y = "TFR (births per woman)"
+  ) +
+  coord_cartesian(xlim = c(1970, 2040)) +
+  theme_minimal()
+
+ggplot() +
+  geom_ribbon(data = conf_df, aes(x = Year, ymin = Lower, ymax = Upper),
+              fill = "blue", alpha = 0.2) +
+  geom_line(data = plot_df, aes(x = Year, y = TFR),
+            color = "blue", size = 1) +
+  geom_vline(xintercept = 2020, linetype = "dashed", color = "red") +
+  labs(
+    title = "Zoom on Transition: Historical to Forecasted TFR (2015–2025)",
+    x = "Year", y = "TFR (births per woman)"
+  ) +
+  coord_cartesian(xlim = c(2015, 2025)) +
+  theme_minimal()
+
+```
+
+```{r}
+summary(arima_model)
+library(forecast)
+library(tidyverse)
+library(readr)
+library(lmtest)      # for Durbin-Watson test
+install.packages("moments")
+library(moments) 
+
+# === Model Diagnostics ===
+resid_vals <- residuals(arima_model)
+fitted_vals <- fitted(arima_model)
+
+# Durbin-Watson Test for autocorrelation
+dw <- dwtest(resid_vals ~ 1)
+cat(sprintf("Durbin-Watson Test: DW = %.2f, p = %.2f\n", dw$statistic, dw$p.value))
+
+# Normality Test (Shapiro-Wilk)
+sw <- shapiro.test(resid_vals)
+cat(sprintf("Shapiro-Wilk Test: W = %.3f, p = %.3f\n", sw$statistic, sw$p.value))
+
+# Skewness & Kurtosis
+sk <- skewness(resid_vals)
+kt <- kurtosis(resid_vals)
+cat(sprintf("Skewness: %.2f\n", sk))
+cat(sprintf("Kurtosis: %.2f\n", kt))
+
+```
+
+
+
+
+```{r}
+library(tidyverse)
+library(readr)
+
+# Load and clean the data
+file_path <- "D:/STUDY/MASTER THESIS/TFR WB CSV.csv"
+tfr_raw <- read_csv(file_path, skip = 4)
+
+# Prepare TFR for Japan (1970–2020, excluding 1966)
+years <- as.character(1960:2020)
+
+japan_tfr <- tfr_raw %>%
+  filter(`Country Name` == "Japan") %>%
+  select(all_of(years)) %>%
+  pivot_longer(cols = everything(), names_to = "Year", values_to = "TFR") %>%
+  mutate(Year = as.integer(Year),
+         TFR = as.numeric(TFR)) %>%
+  filter(Year >= 1970, Year != 1966) %>%
+  drop_na()
+
+# === Fit a more stable logistic decay model ===
+# Logistic decay: TFR = lower + (upper - lower) / (1 + exp(rate * (Year - midpoint)))
+
+logistic_decay <- nls(
+  TFR ~ L + (U - L) / (1 + exp(k * (Year - x0))),
+  data = japan_tfr,
+  start = list(L = 1.1, U = 2.2, k = 0.08, x0 = 1990),
+  control = nls.control(maxiter = 1000, warnOnly = TRUE)
+)
+
+summary(logistic_decay)
+
+# Forecast until 2040
+future_years <- tibble(Year = 1970:1) %>%
+  mutate(TFR_pred = predict(logistic_decay, newdata = .))
+
+# Plot
+ggplot() +
+  geom_point(data = japan_tfr, aes(x = Year, y = TFR), color = "black", size = 1.5) +
+  geom_line(data = future_years, aes(x = Year, y = TFR_pred), color = "darkred", size = 1.2) +
+  labs(
+    title = "Stable Logistic Decay Model of Japan's TFR (1970–2040)",
+    subtitle = "TFR = L + (U - L) / (1 + exp(k * (Year - x0)))",
+    x = "Year", y = "TFR (births per woman)"
+  ) +
+  theme_minimal()
+
+
+
+```
+
+```{r}
+# Load required libraries
+library(forecast)
+library(tidyverse)
+library(readr)
+library(lmtest)      # for Durbin-Watson and coeftest
+library(moments)     # for skewness and kurtosis
+
+# Load the dataset
+default_file <- "D:/STUDY/MASTER THESIS/TFR WB CSV.csv"
+tfr_raw <- read_csv(default_file, skip = 4)
+
+# Prepare the years
+years <- as.character(1960:2020)
+
+# Extract and clean Japan TFR data
+japan_tfr <- tfr_raw %>%
+  filter(`Country Name` == "Japan") %>%
+  select(all_of(years)) %>%
+  pivot_longer(cols = everything(), names_to = "Year", values_to = "TFR") %>%
+  mutate(
+    Year = as.integer(Year),
+    TFR  = as.numeric(TFR)
+  ) %>%
+  drop_na()
+
+# Filter out year 1966 for model fitting
+japan_tfr_model <- japan_tfr %>%
+  filter(Year != 1966)
+
+# Convert to time series (with gap removed, starting in 1960)
+japan_ts <- ts(japan_tfr_model$TFR, start = 1960, frequency = 1)
+
+# Fit ARIMA model
+darima_model <- auto.arima(japan_ts)
+
+# Print model specification
+cat("Model Specification: ARIMA", arimaorder(arima_model), "\n")
+
+# === Coefficient Tests ===
+# Display estimated coefficients with z-values and p-values
+disp <- coeftest(arima_model)
+print(disp)
+
+# === Forecast next 20 years ===
+tfr_forecast <- forecast(arima_model, h = 20)
+
+# Prepare data for plotting
+years_combined <- c(time(japan_ts), time(tfr_forecast$mean))
+tfr_combined  <- c(as.numeric(japan_ts), as.numeric(tfr_forecast$mean))
+plot_df <- tibble(Year = years_combined, TFR = tfr_combined)
+conf_df <- tibble(
+  Year  = time(tfr_forecast$mean),
+  Lower = tfr_forecast$lower[,2],  # 95% CI
+  Upper = tfr_forecast$upper[,2]
+)
+
+# Plot full series (1970–2040)
+p1 <- ggplot() +
+  geom_ribbon(data = conf_df, aes(x = Year, ymin = Lower, ymax = Upper), fill = "blue", alpha = 0.2) +
+  geom_line(data = plot_df, aes(x = Year, y = TFR), color = "blue", size = 1) +
+  geom_vline(xintercept = 2020, linetype = "dashed", color = "red") +
+  labs(title = "ARIMA Forecast of Japan's TFR (1970–2040)", x = "Year", y = "TFR") +
+  coord_cartesian(xlim = c(1970, 2040)) +
+  theme_minimal()
+
+# Zoomed plot (2015–2025)
+p2 <- ggplot() +
+  geom_ribbon(data = conf_df, aes(x = Year, ymin = Lower, ymax = Upper), fill = "blue", alpha = 0.2) +
+  geom_line(data = plot_df, aes(x = Year, y = TFR), color = "blue", size = 1) +
+  geom_vline(xintercept = 2020, linetype = "dashed", color = "red") +
+  labs(title = "Transition: Historical to Forecasted TFR (2015–2025)", x = "Year", y = "TFR") +
+  coord_cartesian(xlim = c(2015, 2025)) +
+  theme_minimal()
+
+# Print plots
+print(p1)
+print(p2)
+
+# === Model Diagnostics ===
+resid_vals   <- residuals(arima_model)
+fitted_vals  <- fitted(arima_model)
+
+# Durbin-Watson for autocorrelation
+dw <- dwtest(resid_vals ~ 1)
+cat(sprintf("Durbin-Watson Test: DW = %.2f, p = %.2f\n", dw$statistic, dw$p.value))
+
+# Shapiro-Wilk for normality
+sw <- shapiro.test(resid_vals)
+cat(sprintf("Shapiro-Wilk Test: W = %.3f, p = %.3f\n", sw$statistic, sw$p.value))
+
+# Skewness & Kurtosis
+cat(sprintf("Skewness: %.2f\n", skewness(resid_vals)))
+cat(sprintf("Kurtosis: %.2f\n", kurtosis(resid_vals)))
+
+# Residual plots
+qqnorm(resid_vals); qqline(resid_vals)
+hist(resid_vals, main = "Histogram of Residuals", xlab = "Residuals", breaks = "FD")
+plot(density(resid_vals), main = "Density of Residuals", xlab = "Residuals")
+plot(fitted_vals, resid_vals, main = "Residuals vs Fitted", xlab = "Fitted", ylab = "Residuals"); abline(h = 0, lty = 2)
+
+# === Linear Trend Model for F-test ===
+lm_trend <- tslm(japan_ts ~ trend)
+cat("\nLinear Trend Model Summary (includes F-test):\n")
+print(summary(lm_trend))
+```
+
+

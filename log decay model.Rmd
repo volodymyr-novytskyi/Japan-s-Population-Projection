@@ -1,0 +1,529 @@
+---
+title: "Log decay model"
+author: "Novytskyi Volodymyr"
+date: "2025-06-21"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+```{r}
+library(tidyverse)
+library(readr)
+
+# --- Load and prepare data ---
+file_path_japan <- "D:/STUDY/MASTER THESIS/TFR japan hist data.csv"
+
+japan_tfr <- read_csv(file_path_japan) %>%
+  rename(
+    TFR  = `Total fertility rate`
+  ) %>%
+  mutate(
+    Year = as.integer(Year),
+    TFR  = as.numeric(TFR)
+  ) %>%
+  filter(Year != 1966) %>%
+  drop_na()
+
+# ---- A. Fit logistic decay model to all years ----
+logistic_all <- nls(
+  TFR ~ L + (U - L) / (1 + exp(k * (Year - x0))),
+  data = japan_tfr,
+  start = list(L = 1.1, U = 4.5, k = 0.08, x0 = 1957),
+  control = nls.control(maxiter = 1000, warnOnly = TRUE)
+)
+
+# ---- B. Fit logistic decay model to 1957 onward ----
+japan_tfr_1957 <- japan_tfr %>% filter(Year >= 1957)
+
+logistic_1957 <- nls(
+  TFR ~ L + (U - L) / (1 + exp(k * (Year - x0))),
+  data = japan_tfr_1957,
+  start = list(L = 1.1, U = 2.2, k = 0.08, x0 = 1990),
+  control = nls.control(maxiter = 1000, warnOnly = TRUE)
+)
+
+# ---- Create prediction grid ----
+future_years <- tibble(Year = min(japan_tfr$Year):2040) %>%
+  mutate(
+    TFR_pred_all = predict(logistic_all, newdata = .),
+    TFR_pred_1957 = predict(logistic_1957, newdata = .)
+  )
+
+# ---- Plot comparison ----
+ggplot() +
+  geom_point(data = japan_tfr, aes(x = Year, y = TFR), color = "black", size = 1.5) +
+  geom_line(data = future_years, aes(x = Year, y = TFR_pred_all), color = "darkred", size = 1.2, linetype = "solid") +
+  geom_line(data = future_years, aes(x = Year, y = TFR_pred_1957), color = "blue", size = 1.2, linetype = "dashed") +
+  labs(
+    title = "Logistic Decay Model Fit: All Years vs. 1957 Onward",
+    subtitle = "Red = All Years, Blue Dashed = 1957 Onward",
+    x = "Year", y = "TFR (births per woman)"
+  ) +
+  theme_minimal()
+
+```
+```{r}
+
+
+```
+
+
+```{r}
+library(tidyverse)
+library(readr)
+
+# Load and clean your data
+file_path_japan <- "D:/STUDY/MASTER THESIS/TFR japan hist data.csv"
+
+japan_tfr <- read_csv(file_path_japan) %>%
+  rename(
+    TFR  = `Total fertility rate`
+  ) %>%
+  mutate(
+    Year = as.integer(Year),
+    TFR  = as.numeric(TFR)
+  ) %>%
+  filter(Year != 1966, Year >= 1957) %>%
+  drop_na()
+
+# Add t = years since 1957 (so t >= 1 and log is defined)
+japan_tfr <- japan_tfr %>%
+  mutate(t = Year - 1956)  # so 1957 is t=1
+
+# Fit the log decay model: TFR = a + b * log(t)
+log_decay_fit <- nls(
+  TFR ~ a + b * log(t),
+  data = japan_tfr,
+  start = list(a = 2, b = -0.5)
+)
+
+summary(log_decay_fit)
+
+# Predict for future years to 2050
+future_years <- tibble(
+  Year = 1957:2050,
+  t = 1957:2050 - 1956
+)
+future_years$TFR_pred <- predict(log_decay_fit, newdata = future_years)
+
+# Plot observed and predicted
+ggplot() +
+  geom_point(data = japan_tfr, aes(x = Year, y = TFR), color = "black", size = 1.5) +
+  geom_line(data = future_years, aes(x = Year, y = TFR_pred), color = "darkgreen", size = 1.2) +
+  labs(
+    title = "Log Decay Model of Japan's TFR (1957–2050)",
+    subtitle = "TFR = a + b * log(years since 1957)",
+    x = "Year", y = "TFR (births per woman)"
+  ) +
+  theme_minimal()
+
+# (Optional) Save predicted values as CSV
+write_csv(future_years, "D:/STUDY/MASTER THESIS/japan fertility modeling/log_decay_japan_1957_2050.csv")
+
+```
+
+
+```{r}
+library(tidyverse)
+library(readr)
+
+# Load and clean data
+file_path_japan <- "D:/STUDY/MASTER THESIS/TFR japan hist data.csv"
+
+japan_tfr <- read_csv(file_path_japan) %>%
+  rename(
+    TFR  = `Total fertility rate`
+  ) %>%
+  mutate(
+    Year = as.integer(Year),
+    TFR  = as.numeric(TFR)
+  ) %>%
+  filter(Year != 1966, Year >= 1970) %>%
+  drop_na()
+
+# Fit logistic decay model: TFR = L + (U - L) / (1 + exp(k * (Year - x0)))
+logistic_decay <- nls(
+  TFR ~ L + (U - L) / (1 + exp(k * (Year - x0))),
+  data = japan_tfr,
+  start = list(L = 1.1, U = 2.2, k = 0.08, x0 = 1990),
+  control = nls.control(maxiter = 1000, warnOnly = TRUE)
+)
+
+summary(logistic_decay)
+
+# Predict for 1957–2050
+future_years <- tibble(Year = 1970:2050)
+future_years$TFR_pred <- predict(logistic_decay, newdata = future_years)
+
+# Plot observed and predicted
+ggplot() +
+  geom_point(data = japan_tfr, aes(x = Year, y = TFR), color = "black", size = 1.5) +
+  geom_line(data = future_years, aes(x = Year, y = TFR_pred), color = "darkred", size = 1.2) +
+  labs(
+    title = "Logistic Decay Model of Japan's TFR (1957–2050)",
+    subtitle = "TFR = L + (U - L) / (1 + exp(k * (Year - x0)))",
+    x = "Year", y = "TFR (births per woman)"
+  ) +
+  theme_minimal()
+
+# (Optional) Save predictions as CSV
+write_csv(future_years, "D:/STUDY/MASTER THESIS/japan fertility modeling/logistic_decay_japan_1957_2050.csv")
+
+```
+
+```{r}
+library(tidyverse)
+library(readr)
+
+# Load and clean data (adjust your path if needed)
+file_path_japan <- "D:/STUDY/MASTER THESIS/TFR japan hist data.csv"
+japan_tfr <- read_csv(file_path_japan) %>%
+  rename(TFR = `Total fertility rate`) %>%
+  mutate(Year = as.integer(Year), TFR = as.numeric(TFR)) %>%
+  filter(Year >= 1990, Year <= 2023, !is.na(TFR))
+
+# Set model parameters (from Alkema et al. or your own estimation)
+mu <- 2.1              # Replacement fertility (long-run mean)
+rho <- 0.9             # Autoregressive coefficient (from literature)
+# Estimate residual variance from 1990-2023 data
+resid <- diff(japan_tfr$TFR) - rho * (head(japan_tfr$TFR, -1) - mu)
+sigma <- sd(resid, na.rm = TRUE)
+
+# Set up initial value and projection years
+start_year <- max(japan_tfr$Year)
+end_year <- 2050
+years_pred <- (start_year+1):end_year
+
+# Initialize forecast vector
+tfr_proj <- numeric(length(years_pred))
+tfr_proj[1] <- mu + rho * (tail(japan_tfr$TFR, 1) - mu) # first projected value
+
+# Generate one stochastic trajectory (no error bands, just mean path)
+for (i in 2:length(tfr_proj)) {
+  tfr_proj[i] <- mu + rho * (tfr_proj[i-1] - mu) # + rnorm(1, 0, sigma)  # <- add error for stochastic simulation
+}
+
+# (Optionally, generate median & quantiles from many stochastic runs)
+# Here, just show mean path
+
+# Combine observed and predicted for plotting
+all_years <- c(japan_tfr$Year, years_pred)
+all_tfr <- c(japan_tfr$TFR, tfr_proj)
+
+phase3_df <- tibble(Year = all_years, TFR = all_tfr, Source = ifelse(Year <= start_year, "Observed", "Phase III AR(1) Forecast"))
+
+# Plot
+ggplot(phase3_df, aes(x = Year, y = TFR, color = Source)) +
+  geom_line(size = 1.2) +
+  geom_point(data = filter(phase3_df, Source == "Observed"), size = 2) +
+  labs(
+    title = "Phase III AR(1) Projection of Japan's TFR (from 1990)",
+    subtitle = expression(TFR[t+1] == mu + rho * (TFR[t] - mu)),
+    x = "Year", y = "TFR (births per woman)"
+  ) +
+  theme_minimal()
+
+```
+```{r}
+library(tidyverse)
+library(readr)
+
+# Load and clean data (adjust path if needed)
+file_path_japan <- "D:/STUDY/MASTER THESIS/TFR japan hist data.csv"
+japan_tfr <- read_csv(file_path_japan) %>%
+  rename(TFR = `Total fertility rate`) %>%
+  mutate(Year = as.integer(Year), TFR = as.numeric(TFR)) %>%
+  filter(Year >= 1970, Year <= 2023, !is.na(TFR))
+
+# Model parameters
+mu <- 2.1           # Replacement-level TFR (long-run mean)
+rho <- 0.9          # Autoregressive parameter (Alkema et al.)
+# Estimate residual SD from AR(1) fit to 1970–2023
+resid <- diff(japan_tfr$TFR) - rho * (head(japan_tfr$TFR, -1) - mu)
+sigma <- sd(resid, na.rm = TRUE)
+
+# Setup for projection
+start_year <- max(japan_tfr$Year)
+end_year <- 2050
+years_pred <- (start_year+1):end_year
+
+# One deterministic path (mean forecast)
+tfr_proj <- numeric(length(years_pred))
+tfr_proj[1] <- mu + rho * (tail(japan_tfr$TFR, 1) - mu)
+for (i in 2:length(tfr_proj)) {
+  tfr_proj[i] <- mu + rho * (tfr_proj[i-1] - mu)
+}
+
+# For uncertainty: simulate many AR(1) stochastic trajectories (e.g., 1000)
+n_sim <- 1000
+tfr_mat <- matrix(NA, nrow = length(years_pred), ncol = n_sim)
+for (j in 1:n_sim) {
+  tfr_tmp <- numeric(length(years_pred))
+  tfr_tmp[1] <- mu + rho * (tail(japan_tfr$TFR, 1) - mu) + rnorm(1, 0, sigma)
+  for (i in 2:length(tfr_tmp)) {
+    tfr_tmp[i] <- mu + rho * (tfr_tmp[i-1] - mu) + rnorm(1, 0, sigma)
+  }
+  tfr_mat[, j] <- tfr_tmp
+}
+tfr_quant <- apply(tfr_mat, 1, quantile, probs = c(0.025, 0.5, 0.975))
+
+# Combine observed and predicted for plotting
+phase3_df <- tibble(
+  Year = c(japan_tfr$Year, years_pred),
+  TFR = c(japan_tfr$TFR, as.numeric(tfr_quant[2, ])),
+  Source = c(rep("Observed", length(japan_tfr$Year)), rep("Phase III AR(1) median", length(years_pred)))
+)
+
+phase3_CI_df <- tibble(
+  Year = years_pred,
+  Lower_95 = as.numeric(tfr_quant[1, ]),
+  Median = as.numeric(tfr_quant[2, ]),
+  Upper_95 = as.numeric(tfr_quant[3, ])
+)
+
+# Plot
+ggplot() +
+  geom_point(data = filter(phase3_df, Source == "Observed"), aes(x = Year, y = TFR), color = "black", size = 2) +
+  geom_line(data = phase3_df, aes(x = Year, y = TFR, color = Source), size = 1.2) +
+  geom_ribbon(data = phase3_CI_df, aes(x = Year, ymin = Lower_95, ymax = Upper_95), fill = "skyblue", alpha = 0.3) +
+  labs(
+    title = "Phase III AR(1) Projection of Japan's TFR (from 1970)",
+    subtitle = expression(TFR[t+1] == mu + rho * (TFR[t] - mu) + epsilon[t]),
+    x = "Year", y = "TFR (births per woman)"
+  ) +
+  scale_color_manual(values = c("Observed" = "black", "Phase III AR(1) median" = "darkred")) +
+  theme_minimal()
+
+```
+
+
+```{r}
+# 1. Install and load bayesTFR and tidyverse
+if (!require("bayesTFR")) install.packages("bayesTFR")
+library(bayesTFR)
+library(tidyverse)
+
+# 2. Download (if needed) the UN WPP TFR data
+download.tfr.data()
+
+# 3. Set the output directory for the simulation
+sim.dir <- "D:/STUDY/MASTER THESIS/bayesTFR_japan_1000it"
+
+# 4. Run the MCMC estimation (Phase II/III model) -- 1000 iterations for demo
+mcmc.res <- run.tfr.mcmc(
+  nr.chains = 3,              # 3 chains as typical in examples
+  iter = 1000,                # 1000 iterations (increase for production runs)
+  output.dir = sim.dir,
+  replace.output = TRUE
+)
+
+pred <- tfr.predict(
+  sim.dir = sim.dir,  # Use the same directory as before
+  end.year = 2050,    # New desired horizon
+  burnin = 200,       # Same as before
+  nr.traj = 1000,     # Or whatever you used before
+   replace.output = TRUE 
+)
+
+japan_proj <- tfr.trajectories.table(
+  pred,
+  country = "Japan",
+  pi = 95
+)
+# 7. Make a tidy data frame for years and credible intervals
+tfr_bayes_df <- as_tibble(japan_proj, rownames = "Year") %>%
+  mutate(
+    Year = as.numeric(Year),
+    Median = median,
+    Lower_95 = `0.025`,
+    Upper_95 = `0.975`
+  ) %>%
+  filter(Year >= 2020, Year <= 2050) %>%
+  select(Year, Median, Lower_95, Upper_95)
+
+print(tfr_bayes_df, n = Inf)
+
+# 8. Plot results
+ggplot(tfr_bayes_df, aes(x = Year, y = Median)) +
+  geom_ribbon(aes(ymin = Lower_95, ymax = Upper_95), fill = "skyblue", alpha = 0.3) +
+  geom_line(color = "blue", size = 1.2) +
+  labs(
+    title = "bayesTFR Probabilistic Projection for Japan (2020–2040)",
+    x = "Year", y = "TFR (births per woman)"
+  ) +
+  theme_minimal()
+
+# 9. Save table and plot for thesis/report
+write_csv(tfr_bayes_df, "D:/STUDY/MASTER THESIS/japan fertility modeling/bayesTFR_japan_proj_2020_2040.csv")
+ggsave("D:/STUDY/MASTER THESIS/japan fertility modeling/bayesTFR_japan_proj_2020_2040.png",
+       width = 8, height = 5, dpi = 300)
+png("D:/STUDY/MASTER THESIS/japan fertility modeling/japan_tfr_trajectories_bayesTFR.png", width = 900, height = 600)
+tfr.trajectories.plot(pred, country = "Japan", pi = c(95, 80, 75), nr.traj = 100)
+dev.off()
+```
+
+
+```{r}
+library(bayesTFR)
+
+# Set your simulation directory path
+sim.dir <- "D:/STUDY/MASTER THESIS/TFR5simWPP2024/TFR5unc/sim20241105"
+
+# Access the saved prediction object
+pred2 <- get.tfr.prediction(sim.dir = sim.dir)
+
+# Plot trajectories and credible intervals for Japan
+tfr.trajectories.plot(pred2, country = "Japan", pi = c(95, 80, 75), nr.traj = 100)
+
+# Extract quantiles/table for Japan
+japan_proj <- tfr.trajectories.table(pred2, country = "Japan", pi = 95)
+
+# Tidy table for 2023–2048
+japan_tfr_df <- as_tibble(japan_proj, rownames = "Year") %>%
+  mutate(Year = as.numeric(Year)) %>%
+  filter(Year >= 2023, Year <= 2048) %>%
+  select(Year, Median = median, Lower_95 = `0.025`, Upper_95 = `0.975`)
+
+print(japan_tfr_df)
+```
+
+
+```{r}
+library(bayesTFR)
+
+# Set the simulation directory
+tfdir <- "D:/STUDY/MASTER THESIS/TFR5simWPP2024/TFR5unc/sim20241105"
+
+# Load the existing MCMC and prediction objects
+m <- get.tfr.mcmc(tfdir)
+pred <- get.tfr.prediction(tfdir)
+
+# Plot the estimation results for Japan (if you want to check estimation)
+pl <- tfr.estimation.plot(m, country = "Japan", plot.raw = TRUE)
+print(pl)
+
+# Plot the projected trajectories ("fan chart") for Japan
+tfr.trajectories.plot(pred, "Japan", nr.traj = 100, uncertainty = TRUE)
+
+# Extract the projection table (median and intervals)
+japan_proj <- tfr.trajectories.table(pred, "Japan", pi = 95)
+print(japan_proj)
+
+# (Optional) Convert all countries’ trajectories to an ASCII file
+# convert.tfr.trajectories(dir = tfdir, n = 1000, output.dir = ".", verbose = TRUE)
+library(tidyverse)
+
+japan_tfr_df <- as_tibble(japan_proj, rownames = "Year") %>%
+  mutate(Year = as.numeric(Year)) %>%
+  filter(Year >= 2023, Year <= 2048) %>%
+  select(Year, Median = median, Lower_95 = `0.025`, Upper_95 = `0.975`)
+
+print(japan_tfr_df)
+
+
+```
+
+
+```{r}
+# 1. Point to your simulation directory
+sim.dir <- "D:/STUDY/MASTER THESIS/TFR5simWPP2024/TFR5unc/sim20241105"
+
+# 2. Load the prediction object
+pred <- get.tfr.prediction(sim.dir = sim.dir)
+
+# 3. Plot the fan chart for Japan
+tfr.trajectories.plot(
+  pred,
+  country = "Japan",
+  pi = c(95, 80, 75),
+  nr.traj = 100,
+  xlim = c(1950, 2050) # Adjust the start year as needed
+)
+png("D:/STUDY/MASTER THESIS/japan fertility modeling/japan_tfr_fan_chart_1950_2050.png", width = 900, height = 600)
+tfr.trajectories.plot(
+  pred,
+  country = "Japan",
+  pi = c(95, 80, 75),
+  nr.traj = 100,
+  xlim = c(1950, 2050)
+)
+dev.off()
+```
+
+```{r}
+library(bayesTFR)
+
+# Set the simulation directory
+tfdir <- "D:/STUDY/MASTER THESIS/TFR5simWPP2024/TFR5unc/sim20241105"
+
+# Load the existing MCMC and prediction objects
+m <- get.tfr.mcmc(tfdir)
+pred <- get.tfr.prediction(tfdir)
+
+# Plot the estimation results for Japan (if you want to check estimation)
+pl <- tfr.estimation.plot(m, country = "Japan", plot.raw = TRUE)
+print(pl)
+
+# Plot the projected trajectories ("fan chart") for Japan
+tfr.trajectories.plot(pred, "Japan", nr.traj = 100, uncertainty = TRUE)
+
+# Extract the projection table (median and intervals)
+japan_proj <- tfr.trajectories.table(pred, "Japan", pi = 95)
+print(japan_proj)
+
+# (Optional) Convert all countries’ trajectories to an ASCII file
+# convert.tfr.trajectories(dir = tfdir, n = 1000, output.dir = ".", verbose = TRUE)
+
+```
+```{r}
+tfdir <- "D:/STUDY/MASTER THESIS/TFR5simWPP2024/TFR5unc/sim20241105"
+# Retrieve the MCMC and prediction objects using 
+m <- get.tfr.mcmc(tfdir)
+pred <- get.tfr.prediction(tfdir)
+
+# plotting estimation results for Nigeria
+pl <- tfr.estimation.plot(pred$mcmc.set, country = "JP", plot.raw = TRUE)
+print(pl)
+
+
+tfr.trajectories.plot(pred, "Japan", nr.traj = 100, uncertainty = FALSE,
+                      xlim = c(1950, 2050))
+
+# show table with results
+tfr.trajectories.table(pred, "Japan")
+
+ggsave("D:/STUDY/MASTER THESIS/japan fertility modeling/japan_tfr_estimation_plot.png",
+       plot = pl,
+       width = 9, height = 6, dpi = 300)
+png("D:/STUDY/MASTER THESIS/japan fertility modeling/japan_tfr_projection_fan_plot.png",
+    width = 900, height = 600)
+
+tfr.trajectories.plot(
+  pred,
+  "Japan",
+  nr.traj = 100,
+  uncertainty = FALSE,
+  xlim = c(1950, 2050)
+)
+
+dev.off()
+
+# Extract the summary table for Japan (median, 95% CI)
+japan_proj <- tfr.trajectories.table(pred, "Japan", pi = 95)
+
+# Make it a tidy tibble and select desired years
+japan_tfr_df <- as_tibble(japan_proj, rownames = "Year") %>%
+  mutate(Year = as.numeric(Year)) %>%
+  filter(Year >= 2023, Year <= 2048) %>%   # Or your preferred range
+  select(Year, Median = median, Lower_95 = `0.025`, Upper_95 = `0.975`)
+
+# View table
+print(japan_tfr_df)
+
+# Save to CSV if needed
+write_csv(japan_tfr_df, "D:/STUDY/MASTER THESIS/japan fertility modeling/japan_tfr_bayesTFR_proj_2023_2048.csv")
+```
+

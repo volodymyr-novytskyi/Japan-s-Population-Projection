@@ -1,0 +1,278 @@
+---
+title: "Untitled"
+author: "Novytskyi Volodymyr"
+date: "2025-06-11"
+output: html_document
+---
+
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Load data and Libraries
+```{r}
+# Load necessary libraries
+library(ggplot2)
+library(readr)
+library(dplyr)
+# Directory where your files are stored
+file_dir <- "D:/STUDY/MASTER THESIS"
+
+
+file_path <- file.path(file_dir, "2020 total natality.csv")  # Adjust as needed
+
+# Load
+df <- read_csv(file_path)
+
+# Transform
+df_long <- df %>%
+  rename(Birth_Order = `...1`) %>%
+  mutate(across(-Birth_Order, as.character)) %>%
+  pivot_longer(cols = -Birth_Order, names_to = "Mother_Age", values_to = "Births") %>%
+  mutate(
+    Births = as.numeric(Births),
+    Mother_Age = gsub("[^[:alnum:] +]", "", Mother_Age)
+  ) %>%
+  drop_na(Births)
+
+# Manual order for Birth_Order
+birth_order_levels <- rev(c(
+ "10th and over", "9th", "8th", "7th", "6th",
+  "5th", "4th", "3rd", "2nd", "1st"
+))
+
+df_long$Birth_Order <- factor(df_long$Birth_Order, levels = birth_order_levels)
+x_breaks <- seq_along(unique(df_long$Mother_Age)) + 0.5
+y_breaks <- seq_along(unique(df_long$Birth_Order)) + 0.5
+
+df_long <- df_long %>%
+  mutate(
+    Mother_Age = gsub(" Years", "", Mother_Age),
+    Mother_Age = ifelse(Mother_Age == "55 and over", "55+", Mother_Age)
+  )
+
+
+# Plot
+ggplot(df_long, aes(x = Mother_Age, y = Birth_Order, fill = Births)) +
+  geom_tile(color = "grey90") +
+  geom_vline(xintercept = x_breaks, color = "grey90", linewidth = 0.3) +
+  geom_hline(yintercept = y_breaks, color = "grey90", linewidth = 0.3) +
+  scale_fill_viridis_c(option = "plasma", trans = "log10", labels = scales::comma) +
+  scale_x_discrete(
+  breaks = {
+    ages <- unique(df_long$Mother_Age)
+    shown <- ages[seq(1, length(ages), 2)]
+    if (!"55+" %in% shown) shown <- c(shown, "55+")
+    shown
+  }
+)+
+  labs(
+    title = "Heatmap of Births by Mother's Age and Birth Order, Japan 2020",
+    x = "Mother's Age",
+    y = "Birth Order",
+    fill = "Number of Births"
+  ) +
+  theme_minimal() +
+theme(
+ axis.text.x = element_text(angle = 90, hjust = 1, vjust = 0.5),  # hjust < 0.5 shifts right
+  panel.grid = element_blank()
+)
+
+```
+```{r}
+library(tidyverse)
+
+# Load the CSV
+file_path <- "D:/STUDY/MASTER THESIS/Agespecific Fertility Rates for Females19302021.csv"
+df <- read_csv(file_path, skip = 1)
+
+# Rename first column to Age
+colnames(df)[1] <- "Age"
+
+# Convert to long format: year, age, rate
+df_long <- df %>%
+  pivot_longer(-Age, names_to = "Year", values_to = "Rate") %>%
+  mutate(
+    Age = as.integer(Age),
+    Year = as.integer(Year),
+    Rate = as.numeric(Rate)
+  ) %>%
+  drop_na()
+```
+
+
+```{r}
+# Plot heatmap
+ggplot(df_long, aes(x = factor(Year), y = Age, fill = Rate)) +
+  geom_tile(color = "grey90") +
+  scale_fill_viridis_c(name = "Fertility Rate") +
+  scale_x_discrete(breaks = as.character(seq(1930, 2021, by = 5))) +
+  labs(
+    title = "Age-Specific Fertility Rates, Japan, 1930–2021",
+    x = "Year",
+    y = "Age of Mother"
+  ) +
+  scale_x_discrete(breaks = as.character(1930:2021)) +
+theme(
+  axis.text.x = element_text(angle = 45, vjust = 0.5, hjust = 1),
+  panel.grid = element_blank()
+)
+
+
+```
+
+
+```{r}
+library(ggplot2)
+library(viridis)
+library(dplyr)
+output_dir <- "D:/STUDY/MASTER THESIS/fertility graphs"
+df_plot <- df_long %>%
+  # drop the first and last year
+  filter(!Year %in% c(1947, 2021)) %>%
+  # make Year a reversed factor so rows stack neatly
+  mutate(Year = factor(Year, levels = rev(sort(unique(Year)))))
+
+ggplot(df_plot, aes(x = Age, y = Year, fill = Rate)) +
+  geom_tile(width = 1, height = 1, color = NA) +
+  scale_fill_viridis_c(name = "Fertility Rate") +
+
+  # Ages every 5 years
+  scale_x_continuous(
+    name        = "Age of Mother",
+      breaks       = seq(15, 49, by = 1),
+  expand       = c(0, 0)
+  ) +
+
+  scale_y_discrete(
+    name   = "Year",
+    expand = c(0, 0),
+    labels = function(x) {
+      yrs <- as.integer(as.character(x))
+      ifelse(yrs %% 5 == 0, as.character(yrs), "")
+    }
+  ) +
+
+  theme_minimal() +
+  theme(
+    panel.grid   = element_blank(),
+    axis.text.x  = element_text(angle = 90, vjust = 0.5, hjust = 1),
+    axis.ticks.x = element_line(),  # ensures you see the ticks
+    axis.ticks.y = element_blank()
+  )
+# Save the heatmap to the fertility graphs folder
+ggsave(
+  filename = file.path(output_dir, "age_specific_fertility_heatmap.png"),
+  plot     = last_plot(),   # or you can name your ggplot object and use that instead
+
+  dpi      = 300
+)
+
+```
+
+
+
+```{r}
+# ───────────────────────────────────────────────────────────────────────────────
+# 1. Setup ----------------------------------------------------------------------
+# ───────────────────────────────────────────────────────────────────────────────
+library(tidyverse)
+
+# Path to your CSV
+file_path <- "D:/STUDY/MASTER THESIS/Interval between Marriage and First Birth 1955-2021.csv"
+
+# ───────────────────────────────────────────────────────────────────────────────
+# 2. Read & Rename -------------------------------------------------------------
+# ───────────────────────────────────────────────────────────────────────────────
+df <- read_csv(file_path, skip = 2, show_col_types = FALSE) %>%
+  # Rename the first (Duration) column to "Interval"
+  rename(Interval = 1)
+
+# ───────────────────────────────────────────────────────────────────────────────
+# 3. Extract & Tidy the MEAN row -----------------------------------------------
+# ───────────────────────────────────────────────────────────────────────────────
+df_mean_long <- df %>%
+  # pick out whatever row contains "mean" (case‐insensitive)
+  filter(str_detect(str_to_lower(Interval), "mean")) %>%
+  pivot_longer(
+    cols      = -Interval,
+    names_to  = "Year",
+    values_to = "MeanYears"
+  ) %>%
+  mutate(
+    Year      = as.integer(Year),
+    MeanYears = as.numeric(MeanYears)
+  ) %>%
+  drop_na()
+
+# ───────────────────────────────────────────────────────────────────────────────
+# 4. Extract & Tidy the DISTRIBUTION rows --------------------------------------
+# ───────────────────────────────────────────────────────────────────────────────
+df_duration_long <- df %>%
+  # drop "Total" and the mean row
+  filter(!str_detect(str_to_lower(Interval), "total|mean")) %>%
+  pivot_longer(
+    cols      = -Interval,
+    names_to  = "Year",
+    values_to = "Percent"
+  ) %>%
+  mutate(
+    Year    = as.integer(Year),
+    Percent = as.numeric(Percent),
+    # reverse the factor so "Under 1" is at the top
+    Interval = factor(Interval, levels = rev(unique(Interval))),
+    # prepare text labels
+    label = sprintf("%.1f", Percent)
+  ) %>%
+  drop_na()
+
+# ───────────────────────────────────────────────────────────────────────────────
+# 5. Plot 1: Heatmap + white labels ---------------------------------------------
+# ───────────────────────────────────────────────────────────────────────────────
+heatmap <- ggplot(df_duration_long, aes(
+  x    = factor(Year),
+  y    = Interval,
+  fill = Percent
+)) +
+  geom_tile(color = "white") +
+  geom_text(aes(
+    label = label,
+    color = Interval %in% c("Under 1", "1 - 2")  # TRUE → black, FALSE → white
+  ),
+  size = 3  # larger text
+  ) +
+  scale_color_manual(values = c(`TRUE` = "black", `FALSE` = "white"), guide = "none") +
+  scale_fill_viridis_c(option = "plasma", name = "% of First Births") +
+  labs(
+    title = "Distribution of Intervals Between Marriage and First Birth\n(1955–2021)",
+    x     = "Year",
+    y     = "Interval (Years)"
+  ) +
+  theme_minimal() +
+  theme(
+    axis.text.x = element_text(angle = 90, vjust = 0.5, hjust = 1),
+    panel.grid  = element_blank()
+  )
+
+# print it
+print(heatmap)
+
+# ───────────────────────────────────────────────────────────────────────────────
+# 6. Plot 2: Mean Interval Line Chart ------------------------------------------
+# ───────────────────────────────────────────────────────────────────────────────
+mean_line <- ggplot(df_mean_long, aes(x = Year, y = MeanYears)) +
+  geom_line(color = "steelblue", linewidth = 1.2) +
+  geom_point(color = "steelblue", size = 2) +
+  labs(
+    title = "Mean Interval Between Marriage and First Birth (1955–2021)",
+    x     = "Year",
+    y     = "Mean Duration (Years)"
+  ) +
+  theme_minimal()
+
+# print it
+print(mean_line)
+
+```
+

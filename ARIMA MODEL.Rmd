@@ -1,0 +1,359 @@
+---
+title: "TFR models"
+author: "Novytskyi Volodymyr"
+date: "2025-06-20"
+output: html_document
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+
+```{r}
+library(tidyverse)
+library(readr)
+library(strucchange)
+
+file_path_japan <- "D:/STUDY/MASTER THESIS/TFR japan hist data.csv"
+
+japan_tfr <- read_csv(file_path_japan) %>%
+  rename(
+    TFR  = `Total fertility rate`
+  ) %>%
+  mutate(
+    Year = as.integer(Year),
+    TFR  = as.numeric(TFR)
+  ) %>%
+  filter(Year != 1966)
+
+# Set the breakpoint
+breakpoint_year <- 1957
+
+# Create time index
+japan_tfr <- japan_tfr %>%
+  mutate(time = Year - min(Year) + 1)
+
+# Chow test at 1957
+bp_index <- which(japan_tfr$Year == breakpoint_year)
+
+# Fit the Chow test
+chow_result <- sctest(TFR ~ time, type = "Chow", point = bp_index, data = japan_tfr)
+print(chow_result)
+```
+
+
+```{r}
+japan_tfr_post57 <- japan_tfr %>% filter(Year >= 1957)
+
+# Convert to time series
+japan_ts <- ts(japan_tfr_post57$TFR, start = min(japan_tfr_post57$Year), frequency = 1)
+
+# Correlograms
+p1 <- ggAcf(japan_ts, lag.max = 30) + labs(title = NULL, subtitle = NULL)
+p2 <- ggPacf(japan_ts, lag.max = 30) + labs(title = NULL, subtitle = NULL)
+print(p1)
+print(p2)
+
+output_dir <- "D:/STUDY/MASTER THESIS/japan fertility modeling"
+if(!dir.exists(output_dir)) dir.create(output_dir)
+
+# Save the ACF plot
+ggsave(
+  filename = file.path(output_dir, "acf_japan_tfr_1958plus.png"),
+  plot = p1,  dpi = 300
+)
+
+# Save the PACF plot
+ggsave(
+  filename = file.path(output_dir, "pacf_japan_tfr_1958plus.png"),
+  plot = p2,  dpi = 300
+)
+pacf(japan_ts, lag.max = 30, plot = FALSE)
+```
+
+
+
+```{r}
+# Calculate first difference of TFR
+japan_tfr_post57 <- japan_tfr_post57 %>%
+  mutate(dTFR = c(NA, diff(TFR)))
+
+# Remove first NA for plotting
+japan_tfr_diff <- japan_tfr_post57 %>%
+  filter(!is.na(dTFR))
+
+# Plot the differenced TFR series
+ggplot(japan_tfr_diff, aes(x = Year, y = dTFR)) +
+  geom_line(color = "steelblue") +
+  geom_point(color = "black", size = 1) +
+  labs(
+    title = NULL,
+    x = "Year",
+    y = "First Difference of TFR"
+  ) +
+  theme_minimal()
+
+
+```
+
+```{r}
+library(tseries)
+
+# ADF test on the original TFR series (1958+)
+adf<- adf.test(japan_tfr_post57$TFR)
+print(adf)
+
+```
+```{r}
+japan_tfr_post57 <- japan_tfr_post57 %>%
+  mutate(d2TFR = c(NA, diff(dTFR)))
+
+# Remove NAs for ADF test and plotting
+japan_tfr_d2 <- japan_tfr_post57 %>%
+  filter(!is.na(d2TFR))
+
+# ADF test on second-differenced series
+adf_d2 <- adf.test(japan_tfr_d2$d2TFR)
+print(adf_d2)
+
+# Plot the second-differenced TFR series
+ggplot(japan_tfr_d2, aes(x = Year, y = d2TFR)) +
+  geom_line(color = "darkred") +
+  geom_point(color = "black", size = 1) +
+  labs(
+    title = NULL,
+    x = "Year",
+    y = "Second Difference of TFR"
+  ) +
+  theme_minimal()
+```
+
+```{r}
+library(forecast)
+
+# ARIMA(1,1,0)
+fit_110 <- Arima(japan_ts, order = c(1,1,0))
+summary(fit_110)
+
+# ARIMA(1,2,0)
+fit_120 <- Arima(japan_ts, order = c(1,2,0))
+summary(fit_120)
+
+# ARIMA(2,1,0)
+fit_210 <- Arima(japan_ts, order = c(2,1,0))
+summary(fit_210)
+
+# ARIMA(2,2,0)
+fit_220 <- Arima(japan_ts, order = c(2,2,0))
+summary(fit_220)
+# Function to calculate p-values for ARIMA model coefficients
+get_arima_pvalues <- function(fit) {
+  coefs <- coef(fit)
+  se <- sqrt(diag(fit$var.coef))
+  tval <- coefs / se
+  # For large samples, use standard normal approximation:
+  pval <- 2 * (1 - pnorm(abs(tval)))
+  result <- data.frame(
+    Estimate = coefs,
+    Std_Error = se,
+    t_value = tval,
+    p_value = pval
+  )
+  return(result)
+}
+
+# Run for each model
+cat("\nARIMA(1,1,0):\n")
+print(get_arima_pvalues(fit_110))
+
+cat("\nARIMA(1,2,0):\n")
+print(get_arima_pvalues(fit_120))
+
+cat("\nARIMA(2,1,0):\n")
+print(get_arima_pvalues(fit_210))
+
+cat("\nARIMA(2,2,0):\n")
+print(get_arima_pvalues(fit_220))
+```
+
+```{r}
+arima_model <- auto.arima(japan_ts, trace=TRUE)
+summary(arima_model)
+```
+```{r}
+library(forecast)
+library(tidyverse)
+fit <- Arima(japan_ts, order = c(2,1,1))
+summary(fit)
+print(get_arima_pvalues(fit))
+# Forecast till 2050
+years_ahead <- 2051 - max(japan_tfr_post57$Year)
+tfr_forecast <- forecast(arima_model, h = years_ahead)
+
+# Combine observed and forecasted values
+years_combined <- c(time(japan_ts), time(tfr_forecast$mean))
+tfr_combined <- c(as.numeric(japan_ts), as.numeric(tfr_forecast$mean))
+
+plot_df <- tibble(Year = years_combined, TFR = tfr_combined)
+
+# Confidence intervals for the forecast (95%)
+conf_df <- tibble(
+  Year = time(tfr_forecast$mean),
+  Lower = tfr_forecast$lower[, 2],  # 95% lower bound
+  Upper = tfr_forecast$upper[, 2]   # 95% upper bound
+)
+# Full plot from 1957 to 2050
+p_full <-ggplot() +
+  geom_ribbon(data = conf_df, aes(x = Year, ymin = Lower, ymax = Upper),
+              fill = "blue", alpha = 0.2) +
+  geom_line(data = plot_df, aes(x = Year, y = TFR),
+            color = "blue", size = 1) +
+  geom_vline(xintercept = 2023, linetype = "dashed", color = "red") +
+  labs(
+   
+    x = "Year", y = "TFR"
+  ) +
+  scale_x_continuous(
+    breaks = seq(1970, 2050, by = 5),    # Major ticks/grid every 5 years
+    minor_breaks = NULL                  # Remove minor ticks/grid
+  ) +
+  scale_y_continuous(
+    breaks = seq(0, max(plot_df$TFR, conf_df$Upper), by = 0.25),
+    minor_breaks = NULL
+  ) +
+  coord_cartesian(xlim = c(1970, 2050)) +
+  theme_minimal()+
+    theme(
+    axis.text = element_text(size = 14),   # Axis values (numbers) larger
+    axis.text.x = element_text(angle = 45, hjust = 1)
+  )
+# Historical-to-forecast transition (2015–2025)
+p_zoom <-ggplot() +
+  geom_ribbon(data = conf_df, aes(x = Year, ymin = Lower, ymax = Upper),
+              fill = "blue", alpha = 0.2) +
+  geom_line(data = plot_df, aes(x = Year, y = TFR),
+            color = "blue", size = 1) +
+  geom_vline(xintercept = 2023, linetype = "dashed", color = "red") +
+  labs(
+   
+    x = "Year", y = "TFR"
+  ) +
+  scale_x_continuous(
+    breaks = seq(2015, 2050, by = 5),
+    minor_breaks = NULL
+  ) +
+  scale_y_continuous(
+    breaks = seq(0, max(plot_df$TFR, conf_df$Upper), by = 0.25),
+    minor_breaks = NULL
+  ) +
+  coord_cartesian(xlim = c(2015, 2050)) +
+  theme_minimal()+
+    theme(
+    axis.text = element_text(size = 14),   # Axis values (numbers) larger
+    
+  )
+print(p_full)
+print(p_zoom)
+ggsave("D:/STUDY/MASTER THESIS/japan fertility modeling/arima_tfr_forecast_full.png", plot = p_full, width = 9, height = 6, dpi = 300)
+ggsave("D:/STUDY/MASTER THESIS/japan fertility modeling/arima_tfr_forecast_zoom.png", plot = p_zoom, width = 9, height = 6, dpi = 300)
+```
+```{r}
+# Identify the last observed year
+last_observed_year <- max(japan_tfr_post57$Year)
+
+# Build table for years 2020–2050
+tfr_predictions <- plot_df %>%
+  filter(Year >= 2020, Year <= 2050) %>%
+  mutate(
+    Source = ifelse(Year <= last_observed_year, "Observed", "Forecast")
+  )
+
+# Optionally, round TFR for neat display
+tfr_predictions <- tfr_predictions %>%
+  mutate(TFR = round(TFR, 3))
+
+# Show the table in R
+print(tfr_predictions, n = Inf)
+
+# If you want to save as CSV for thesis tables:
+write_csv(tfr_predictions, "D:/STUDY/MASTER THESIS/japan fertility modeling/arima_tfr_predictions_2020_2050.csv")
+
+# Join plot_df (fitted/predicted TFR) and conf_df (confidence intervals) by Year
+tfr_predictions <- plot_df %>%
+  filter(Year >= 2020, Year <= 2050) %>%
+  left_join(conf_df, by = "Year") %>%
+  mutate(
+    Source = ifelse(Year <= max(japan_tfr_post57$Year), "Observed", "Forecast"),
+    TFR = round(TFR, 3),
+    Lower = round(Lower, 3),
+    Upper = round(Upper, 3)
+  )
+
+# Show the table in R
+print(tfr_predictions, n = Inf)
+
+# Save as CSV
+write_csv(
+  tfr_predictions,
+  "D:/STUDY/MASTER THESIS/japan fertility modeling/arima_tfr_predictions_2020_2050_with_CI.csv"
+)
+```
+
+
+
+
+
+```{r}
+library(forecast)
+library(tidyverse)
+
+# Standard residual diagnostics plot (auto-generated plots, save manually if needed)
+checkresiduals(fit)
+
+# Save ACF plot of residuals
+acf_plot <- ggAcf(residuals_fit, lag.max = 30) + labs(title = "ACF of ARIMA Residuals")
+ggsave("D:/STUDY/MASTER THESIS/japan fertility modeling/arima_residuals_acf.png",
+       plot = acf_plot,  dpi = 300)
+
+# Histogram of residuals (for normality)
+hist_plot <- ggplot(data.frame(residuals = residuals_fit), aes(x = residuals)) +
+  geom_histogram(color = "black", fill = "skyblue", bins = 20) +
+  labs(title = "Histogram of Residuals", x = "Residuals", y = "Frequency") +
+  theme_minimal()
+ggsave("D:/STUDY/MASTER THESIS/japan fertility modeling/arima_residuals_hist.png",
+       plot = hist_plot,  dpi = 300)
+
+# QQ-plot for normality
+qq_plot <- ggplot(data.frame(residuals = residuals_fit), aes(sample = residuals)) +
+  stat_qq() + stat_qq_line() +
+ 
+  theme_minimal()
+ggsave("D:/STUDY/MASTER THESIS/japan fertility modeling/arima_residuals_qqplot.png",
+       plot = qq_plot, dpi = 300)
+
+# Residuals vs Fitted values
+res_fit_df <- tibble(
+  Fitted = as.numeric(fitted_vals),
+  Residuals = as.numeric(residuals_fit)
+)
+res_vs_fitted_plot <- ggplot(res_fit_df, aes(x = Fitted, y = Residuals)) +
+  geom_point(color = "steelblue", size = 2, alpha = 0.7) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "red") +
+  labs(
+ 
+    x = "Fitted Values",
+    y = "Residuals"
+  ) +
+  theme_minimal()
+ggsave("D:/STUDY/MASTER THESIS/japan fertility modeling/arima_residuals_vs_fitted.png",
+       plot = res_vs_fitted_plot, width = 7, height = 5, dpi = 300)
+
+
+# Ljung-Box test for autocorrelation
+Box.test(residuals_fit, lag = 20, type = "Ljung-Box")
+
+shapiro.test(residuals(fit))
+
+```
+

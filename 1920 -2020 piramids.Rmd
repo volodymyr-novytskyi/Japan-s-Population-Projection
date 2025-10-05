@@ -1,0 +1,327 @@
+---
+title: "Untitled"
+author: "Novytskyi Volodymyr"
+date: "2025-06-11"
+output: html_document
+---
+
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = TRUE)
+```
+
+## Load data and Libraries
+```{r}
+#───────────────────────────────────────────────────────────────────────────────
+# 0) Packages
+#───────────────────────────────────────────────────────────────────────────────
+library(tidyverse)
+library(readr)
+
+#───────────────────────────────────────────────────────────────────────────────
+# 1) Input CSV path
+#───────────────────────────────────────────────────────────────────────────────
+file <- "D:/STUDY/MASTER THESIS/Japanese population 1920 - 2020.csv"
+
+#───────────────────────────────────────────────────────────────────────────────
+# 2) Pull the first line and “fill down” blank years
+#───────────────────────────────────────────────────────────────────────────────
+hdr1   <- read_lines(file, n_max = 1)
+cells1 <- str_split(hdr1, ",")[[1]]
+
+year_labels <- {
+  cur <- NA_character_
+  out <- character(length(cells1))
+  for (i in seq_along(cells1)) {
+    txt <- str_trim(cells1[i])
+    if (i == 1) {
+      out[i] <- ""
+    } else {
+      if (txt != "") cur <- txt
+      out[i] <- cur
+    }
+  }
+  out
+}
+years <- year_labels[-1]  # drop the first blank over “Age”
+
+#───────────────────────────────────────────────────────────────────────────────
+# 3) Construct exact column names
+#───────────────────────────────────────────────────────────────────────────────
+stopifnot(length(years) %% 3 == 0)
+sex_lab   <- rep(c("both","male","female"), length(years)/3)
+col_names <- c("Age", paste0(years, "_", sex_lab))
+
+#───────────────────────────────────────────────────────────────────────────────
+# 4) Read the data section, forcing all columns to character
+#───────────────────────────────────────────────────────────────────────────────
+dat <- read_csv(
+  file,
+  skip      = 2,
+  col_names = col_names,
+  col_types = cols(.default = col_character()),
+  show_col_types = FALSE
+)
+
+#───────────────────────────────────────────────────────────────────────────────
+# 5) Clean up Age and convert to integer
+#───────────────────────────────────────────────────────────────────────────────
+dat <- dat %>%
+  mutate(
+    Age = if_else(Age=="100+", "100", Age),
+    Age = as.integer(Age)
+  )
+
+#───────────────────────────────────────────────────────────────────────────────
+# 6) Pivot to long form & parse numeric
+#───────────────────────────────────────────────────────────────────────────────
+df_long <- dat %>%
+  pivot_longer(
+    cols      = -Age,
+    names_to  = c("Year","Sex"),
+    names_sep = "_",
+    values_to = "Population"
+  ) %>%
+  mutate(
+    Year       = as.integer(Year),
+    Population = parse_number(Population) * 1000  
+  )
+
+#───────────────────────────────────────────────────────────────────────────────
+# 7) Fill in any missing Year × Age(0:100) × Sex combos with zero
+#───────────────────────────────────────────────────────────────────────────────
+all_ages  <- 0:100
+all_years <- 1920:2020
+all_sex   <- c("male","female")
+
+df_complete <- expand_grid(
+  Year = all_years,
+  Age  = all_ages,
+  Sex  = all_sex
+) %>%
+  left_join(df_long %>% filter(Sex!="both"),
+            by = c("Year","Age","Sex")) %>%
+  replace_na(list(Population = 0))
+max_pop <- max(df_complete$Population, na.rm = TRUE)
+#───────────────────────────────────────────────────────────────────────────────
+# 8) Make output directories (silent if they already exist)
+#───────────────────────────────────────────────────────────────────────────────
+dir.create("japan piramids", showWarnings = FALSE)
+dir.create("japanese piramid decades", showWarnings = FALSE)
+```
+
+
+```{r}
+#───────────────────────────────────────────────────────────────────────────────
+# 9) Loop over ALL YEARS ⇒ save into "japan piramids/"
+#───────────────────────────────────────────────────────────────────────────────
+for (yr in all_years) {
+  df_yr <- df_complete %>%
+    filter(Year==yr) %>%
+    mutate(
+      Pop_plot = if_else(Sex=="male", -Population, Population),
+      Age_f    = factor(Age, levels=all_ages)
+    )
+  
+  p <- ggplot(df_yr, aes(x=Pop_plot, y=Age_f, fill=Sex)) +
+         geom_col(width=1) +
+          geom_col(width=1) +
+       scale_x_continuous(
+         limits = c(-max_pop, max_pop),
+         labels = function(x) scales::comma(abs(x)),
+         expand = c(0,0)
+       ) +
+         geom_vline(xintercept=0, color="black", size=0.3) +
+         scale_y_discrete(breaks=as.character(seq(0,100,5)), expand=c(0,0)) +
+         scale_fill_manual(values=c(male="#00BFC4", female="#F8766D")) +
+         theme_gray(base_size=14) +
+         labs(
+           title = paste("Japan Population Pyramid —", yr),
+           x     = "Population",
+           y     = "Age"
+         )+ theme(plot.title = element_text(hjust = 0.5))
+  
+  ggsave(
+    file.path("japan piramids", paste0("pyramid_",yr,".png")),
+    plot = p,
+    width = 8, height = 6, dpi = 300
+  )
+}
+```
+
+
+```{r}
+#───────────────────────────────────────────────────────────────────────────────
+# 10) Loop over DECADES ⇒ save into "japanese piramid decades/"
+#───────────────────────────────────────────────────────────────────────────────
+for (yr in seq(1920, 2020, by=10)) {
+  df_dec <- df_complete %>%
+    filter(Year==yr) %>%
+    mutate(
+      Pop_plot = if_else(Sex=="male", -Population, Population),
+      Age_f    = factor(Age, levels=all_ages)
+    )
+  
+  p_dec <- ggplot(df_dec, aes(x=Pop_plot, y=Age_f, fill=Sex)) +
+             geom_col(width=1) +
+              geom_col(width=1) +
+            scale_x_continuous(
+              limits = c(-max_pop, max_pop),
+              labels = function(x) scales::comma(abs(x)),
+              expand = c(0,0)
+            ) +
+             geom_vline(xintercept=0, color="black", size=0.3) +
+             scale_y_discrete(breaks=as.character(seq(0,100,5)), expand=c(0,0)) +
+             scale_fill_manual(values=c(male="#00BFC4", female="#F8766D")) +
+             theme_gray(base_size=14) +
+             labs(
+               title = paste("Japan Population Pyramid —", yr),
+               x     = "Population",
+               y     = "Age"
+             )+ theme(plot.title = element_text(hjust = 0.5))
+  ggsave(
+    file.path("japanese piramid decades", paste0("pyramid_decade_",yr,".png")),
+    plot = p_dec,
+    width = 8, height = 6, dpi = 300
+  )
+}
+
+
+```
+
+```{r}
+#───────────────────────────────────────────────────────────────────────────────
+# Animation: year‐by‐year 1920→2020, skipping 1941–1943
+#───────────────────────────────────────────────────────────────────────────────
+library(gganimate)
+library(gifski)
+
+# define which years to skip
+skip_years <- 1941:1943
+
+# prepare the data
+df_anim <- df_complete %>%
+  filter(!Year %in% skip_years) %>%
+  mutate(
+    Pop_plot = if_else(Sex == "male", -Population, Population),
+    Age_f    = factor(Age, levels = all_ages)
+  )
+
+# build the animated plot
+p_anim <- ggplot(df_anim, aes(x = Pop_plot, y = Age_f, fill = Sex)) +
+  geom_col(width = 1) +
+   geom_col(width=1) +
+            scale_x_continuous(
+              limits = c(-max_pop, max_pop),
+              labels = function(x) scales::comma(abs(x)),
+              expand = c(0,0)
+            )  +
+  geom_vline(xintercept = 0, color = "black", size = 0.3) +
+  scale_y_discrete(breaks = as.character(seq(0,100,5)), expand = c(0, 0)) +
+  scale_fill_manual(values = c(male   = "#00BFC4",
+                               female = "#F8766D")) +
+  theme_gray(base_size = 20) +
+  labs(
+    title = "Japan Population Pyramid — {closest_state}",
+    x     = "Population",
+    y     = "Age"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5)   # center the title
+  ) +
+  transition_states(
+    Year,
+    transition_length = 1,
+    state_length      = 1,
+    wrap              = FALSE
+  )
+
+# render the animation as a GIF
+anim <- animate(
+  p_anim,
+  nframes  = length(all_years) - length(skip_years),
+  fps      = 3,
+  width    = 800,
+  height   = 600,
+  dpi= 300,
+  renderer = gifski_renderer()
+)
+
+# display in RStudio
+anim
+
+# save to disk
+anim_save("japan_population_1920_2020  more slower.gif", anim)
+```
+
+
+
+```{r projection-2050, echo=TRUE}
+library(tidyverse)
+library(readr)
+library(scales)   # for comma()
+
+# 1) Read the projection CSV
+proj <- read_csv(
+  "D:/STUDY/MASTER THESIS/Fixed projection 2050.csv",
+  col_types = cols(
+    Age     = col_integer(),
+    Males   = col_double(),
+    Females = col_double()
+  )
+)
+
+# 2) Pivot to long form and rename sex levels
+proj_long <- proj %>%
+  pivot_longer(
+    cols      = c(Males, Females),
+    names_to  = "Sex",
+    values_to = "Population"
+  ) %>%
+  mutate(
+    Sex = case_when(
+      Sex == "Males"   ~ "male",
+      Sex == "Females" ~ "female"
+    )
+  )
+
+# 3) Factor Age 0–100 (so 0 at bottom → 100 at top)
+all_ages <- 0:100
+proj_long <- proj_long %>%
+  mutate(Age_f = factor(Age, levels = all_ages))
+
+# 4) Compute a symmetric x‐axis limit
+max_proj <- max(abs(proj_long$Population), na.rm = TRUE)
+
+# 5) Plot the pyramid
+p_proj<-ggplot(proj_long, aes(x = Population, y = Age_f, fill = Sex)) +
+  geom_col(width = 1) +
+  scale_x_continuous(
+    limits = c(-max_proj, max_proj),
+    labels = function(x) comma(abs(x)),
+    expand = c(0, 0)
+  ) +
+  geom_vline(xintercept = 0, color = "black", size = 0.3) +
+  scale_y_discrete(
+    breaks = as.character(seq(0, 100, 5)),
+    expand = c(0, 0)
+  ) +
+  scale_fill_manual(values = c(male = "#00BFC4", female = "#F8766D")) +
+  theme_gray(base_size = 14) +
+  labs(
+    title = "Japan Population Fixed Projection — 2050",
+    x     = "Population",
+    y     = "Age"
+  ) +
+  theme(
+    plot.title = element_text(hjust = 0.5)
+  )
+ggsave(
+  filename = file.path("japanese piramid decades", "pyramid_decade_2050.png"),
+  plot     = p_proj,
+  width    = 8,
+  height   = 6,
+  dpi      = 300
+)
+```
+
